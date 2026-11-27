@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Speech to text</title>
+<style>
+  :root {
+    --bg: #f3f2f8;
+    --surface: #ffffff;
+    --ink: #1b1930;
+    --muted: #66637e;
+    --line: #d6d3e6;
+    --accent: #4f36e0;
+    --accent-ink: #ffffff;
+    --rec: #d92d20;
+    --error: #b42318;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12111c;
+      --surface: #1b1a2a;
+      --ink: #ebe9f7;
+      --muted: #9a97b5;
+      --line: #34324c;
+      --accent: #9886ff;
+      --accent-ink: #14102e;
+      --rec: #ff6b5e;
+      --error: #ff8a7a;
+      color-scheme: dark;
+    }
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "Avenir Next", "Segoe UI", system-ui, -apple-system, sans-serif;
+    line-height: 1.5;
+    min-height: 100vh;
+    padding: 40px 20px 64px;
+  }
+  main { max-width: 760px; margin: 0 auto; }
+
+  h1 {
+    font-family: "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+    font-weight: 600;
+    font-size: clamp(2rem, 6vw, 2.9rem);
+    line-height: 1.1;
+    letter-spacing: -0.01em;
+    margin: 0 0 12px;
+  }
+  .lede { color: var(--muted); margin: 0 0 28px; max-width: 50ch; }
+
+  .inputs { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 560px) { .inputs { grid-template-columns: 1fr; } }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 24px 20px;
+    text-align: center;
+  }
+  .card h2 { font-size: 1.05rem; margin: 0 0 4px; }
+  .card p { margin: 0 0 16px; color: var(--muted); font-size: .92rem; }
+
+  .rec-btn {
+    width: 76px; height: 76px;
+    border-radius: 50%;
+    border: 0;
+    background: var(--accent);
+    color: var(--accent-ink);
+    display: inline-grid; place-items: center;
+    cursor: pointer;
+  }
+  .rec-btn svg { width: 30px; height: 30px; }
+  .rec-btn.recording { background: var(--rec); color: #fff; }
+  .rec-btn:disabled { opacity: .5; cursor: default; }
+  .timer { margin-top: 12px; font-variant-numeric: tabular-nums; min-height: 1.5em; font-weight: 600; }
+
+  .drop {
+    display: block;
+    border: 2px dashed var(--line);
+    border-radius: 10px;
+    padding: 18px 12px;
+    cursor: pointer;
+    transition: border-color .15s, background .15s;
+  }
+  .drop:hover, .drop.over, .drop:focus-within { border-color: var(--accent); }
+  .drop.over { background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
+  .drop input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  .drop strong { display: block; }
+  .drop span { color: var(--muted); font-size: .88rem; }
+  .drop.disabled { opacity: .5; pointer-events: none; }
+
+  .settings { display: flex; gap: 16px; flex-wrap: wrap; margin: 20px 0 0; }
+  .field { display: flex; flex-direction: column; gap: 6px; min-width: 190px; flex: 1; }
+  .field label { font-size: .88rem; color: var(--muted); }
+  select {
+    font: inherit; color: var(--ink);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 9px 10px;
+  }
+  select:disabled { opacity: .5; }
+  select:focus-visible, button:focus-visible, textarea:focus-visible, input[type=checkbox]:focus-visible {
+    outline: 3px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .progress { margin-top: 22px; }
+  .progress[hidden] { display: none; }
+  .bar { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .15s linear; }
+  .bar.indeterminate i { width: 35%; animation: slide 1.2s ease-in-out infinite; }
+  @keyframes slide { 0% { margin-left: -35%; } 100% { margin-left: 100%; } }
+  .status { margin: 10px 0 0; font-size: .95rem; min-height: 1.4em; }
+  .status.error { color: var(--error); }
+
+  .result { margin-top: 24px; }
+  .result[hidden] { display: none; }
+  .result-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+  .result-head h2 { margin: 0; font-size: 1.05rem; }
+  .ts { display: flex; align-items: center; gap: 8px; font-size: .9rem; color: var(--muted); }
+
+  textarea {
+    width: 100%;
+    min-height: 280px;
+    resize: vertical;
+    font-family: "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+    font-size: 1.08rem;
+    line-height: 1.7;
+    color: var(--ink);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 18px;
+  }
+
+  .actions { display: flex; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+  .btn {
+    font: inherit; font-weight: 600;
+    border-radius: 10px;
+    padding: 10px 18px;
+    border: 1px solid var(--accent);
+    background: var(--accent); color: var(--accent-ink);
+    cursor: pointer;
+  }
+  .btn.ghost { background: transparent; color: var(--ink); border-color: var(--line); }
+
+  .privacy { margin-top: 28px; color: var(--muted); font-size: .88rem; max-width: 56ch; }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; }
+    .bar.indeterminate i { animation: none; width: 100%; opacity: .4; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>Speech to text</h1>
+  <p class="lede">Record your voice or upload an audio or video file, and get the words as text. It runs on your device, so nothing is sent to a server.</p>
+
+  <div class="inputs">
+    <section class="card">
+      <h2>Record</h2>
+      <p>Use your microphone</p>
+      <button class="rec-btn" id="recBtn" aria-label="Start recording">
+        <svg id="micIcon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 15a4 4 0 0 0 4-4V6a4 4 0 0 0-8 0v5a4 4 0 0 0 4 4Zm6-4a1 1 0 1 1 2 0 8 8 0 0 1-7 7.94V21h3a1 1 0 1 1 0 2H8a1 1 0 1 1 0-2h3v-2.06A8 8 0 0 1 4 11a1 1 0 1 1 2 0 6 6 0 0 0 12 0Z"/></svg>
+        <svg id="stopIcon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" hidden><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+      </button>
+      <div class="timer" id="timer"></div>
+    </section>
+
+    <section class="card">
+      <h2>Upload</h2>
+      <p>Audio or video file</p>
+      <label class="drop" id="drop">
+        <input type="file" id="file" accept="audio/*,video/*">
+        <strong>Choose a file</strong>
+        <span>or drop it here</span>
+      </label>
+    </section>
+  </div>
+
+  <div class="settings">
+    <div class="field">
+      <label for="model">Accuracy</label>
+      <select id="model">
+        <option value="Xenova/whisper-tiny">Fast (Tiny, ~40 MB download)</option>
+        <option value="Xenova/whisper-base" selected>Balanced (Base, ~75 MB download)</option>
+        <option value="Xenova/whisper-small">Best (Small, ~250 MB download)</option>
+      </select>
+    </div>
+    <div class="field">
+      <label for="lang">Spoken language</label>
+      <select id="lang">
+        <option value="">Detect automatically</option>
+        <option value="english">English</option>
+        <option value="spanish">Spanish</option>
+        <option value="french">French</option>
+        <option value="german">German</option>
+        <option value="portuguese">Portuguese</option>
+        <option value="italian">Italian</option>
+        <option value="dutch">Dutch</option>
+        <option value="russian">Russian</option>
+        <option value="chinese">Chinese</option>
+        <option value="japanese">Japanese</option>
+        <option value="korean">Korean</option>
+        <option value="arabic">Arabic</option>
+        <option value="hindi">Hindi</option>
+        <option value="turkish">Turkish</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="progress" id="progress" hidden>
+    <div class="bar" id="bar"><i id="barFill"></i></div>
+    <p class="status" id="status" role="status" aria-live="polite"></p>
+  </div>
+
+  <section class="result" id="result" hidden>
+    <div class="result-head">
+      <h2>Transcript</h2>
+      <label class="ts"><input type="checkbox" id="tsToggle"> Show timestamps</label>
+    </div>
+    <textarea id="out" aria-label="Transcript. You can edit it."></textarea>
+    <div class="actions">
+      <button class="btn" id="copyBtn">Copy text</button>
+      <button class="btn ghost" id="dlBtn">Download .txt</button>
+      <button class="btn ghost" id="clearBtn">Clear</button>
+    </div>
+  </section>
+
+  <p class="privacy">The first run downloads the speech model (it is saved by your browser afterward). Long recordings take time, since your device does the work. Keep this tab open while it runs.</p>
+</main>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const recBtn = $('recBtn'), timerEl = $('timer'), drop = $('drop'), fileInput = $('file');
+  const modelSel = $('model'), langSel = $('lang');
+  const progress = $('progress'), bar = $('bar'), barFill = $('barFill'), statusEl = $('status');
+  const result = $('result'), out = $('out'), tsToggle = $('tsToggle');
+
+  /* ---------- worker (loads Whisper off the main thread) ---------- */
+
+  const workerSrc = `
+    import { pipeline } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3';
+    const pipes = {};
+    const files = {};
+    function getPipe(model) {
+      if (!pipes[model]) {
+        pipes[model] = pipeline('automatic-speech-recognition', model, {
+          dtype: 'q8',
+          progress_callback: p => {
+            if (p.status === 'progress' && p.total) {
+              files[p.file] = { loaded: p.loaded, total: p.total };
+              let l = 0, t = 0;
+              for (const f in files) { l += files[f].loaded; t += files[f].total; }
+              postMessage({ type: 'progress', loaded: l, total: t });
+            }
+          }
+        }).catch(e => { delete pipes[model]; throw e; });
+      }
+      return pipes[model];
+    }
+    self.onmessage = async (e) => {
+      const { id, type, model, audio, language } = e.data;
+      try {
+        const asr = await getPipe(model);
+        if (type === 'load') { postMessage({ id, type: 'done' }); return; }
+        const opts = { chunk_length_s: 30, stride_length_s: 5, return_timestamps: true, task: 'transcribe' };
+        if (language) opts.language = language;
+        const res = await asr(audio, opts);
+        postMessage({ id, type: 'done', result: res });
+      } catch (err) {
+        postMessage({ id, type: 'error', message: String((err && err.message) || err) });
+      }
+    };
+  `;
+
+  let worker = null;
+  const pending = new Map();
+  let nextId = 1;
+  let onProgress = null;
+
+  function getWorker() {
+    if (worker) return worker;
+    const url = URL.createObjectURL(new Blob([workerSrc], { type: 'text/javascript' }));
+    worker = new Worker(url, { type: 'module' });
+    worker.onmessage = e => {
+      const m = e.data;
+      if (m.type === 'progress') { onProgress && onProgress(m); return; }
+      const p = pending.get(m.id);
+      if (!p) return;
+      pending.delete(m.id);
+      m.type === 'error' ? p.reject(new Error(m.message)) : p.resolve(m.result);
+    };
+    worker.onerror = e => {
+      const err = new Error('The speech engine could not start. Check your internet connection and try again.');
+      pending.forEach(p => p.reject(err));
+      pending.clear();
+      worker = null;
+    };
+    return worker;
+  }
+
+  function ask(msg, transfer = []) {
+    return new Promise((resolve, reject) => {
+      const id = nextId++;
+      pending.set(id, { resolve, reject });
+      getWorker().postMessage({ id, ...msg }, transfer);
+    });
+  }
+
+  /* ---------- helpers ---------- */
+
+  let busy = false;
+  let chunks = [];
+  let fullText = '';
+
+  const fmt = s => {
+    s = Math.max(0, Math.floor(s));
+    return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+  };
+  function setStatus(msg, isError = false) {
+    statusEl.textContent = msg;
+    statusEl.classList.toggle('error', isError);
+  }
+  function setBar(fraction) {
+    bar.classList.toggle('indeterminate', fraction == null);
+    barFill.style.width = fraction == null ? '' : Math.round(fraction * 100) + '%';
+  }
+  function setBusy(b) {
+    busy = b;
+    modelSel.disabled = b; langSel.disabled = b;
+    drop.classList.toggle('disabled', b);
+    if (!recorder) recBtn.disabled = b;
+  }
+
+  async function toMono16k(blob) {
+    const data = await blob.arrayBuffer();
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    const ctx = new Ctx();
+    let decoded;
+    try { decoded = await ctx.decodeAudioData(data); }
+    finally { ctx.close && ctx.close(); }
+    const off = new OfflineAudioContext(1, Math.ceil(decoded.duration * 16000), 16000);
+    const src = off.createBufferSource();
+    src.buffer = decoded;
+    src.connect(off.destination);
+    src.start();
+    const rendered = await off.startRendering();
+    return { samples: rendered.getChannelData(0).slice(), duration: decoded.duration };
+  }
+
+  /* ---------- main pipeline ---------- */
+
+  async function transcribe(blob) {
+    if (busy) return;
+    setBusy(true);
+    result.hidden = true;
+    progress.hidden = false;
+    setBar(null);
+    setStatus('Reading the audio…');
+
+    try {
+      let audio;
+      try { audio = await toMono16k(blob); }
+      catch (e) {
+        throw new Error('This browser could not read audio from that file. Try an MP3, WAV, M4A or MP4 file.');
+      }
+
+      const model = modelSel.value;
+      onProgress = m => {
+        setBar(m.loaded / m.total);
+        setStatus('Downloading the speech model… ' + Math.round(m.loaded / 1e6) + ' of ' + Math.round(m.total / 1e6) + ' MB');
+      };
+      setStatus('Loading the speech model…');
+      await ask({ type: 'load', model });
+      onProgress = null;
+
+      setBar(null);
+      const started = Date.now();
+      const tick = setInterval(() => {
+        setStatus('Transcribing ' + fmt(audio.duration) + ' of audio… ' + fmt((Date.now() - started) / 1000) + ' elapsed');
+      }, 500);
+      setStatus('Transcribing ' + fmt(audio.duration) + ' of audio…');
+
+      let res;
+      try {
+        res = await ask(
+          { type: 'transcribe', model, audio: audio.samples, language: langSel.value },
+          [audio.samples.buffer]
+        );
+      } finally { clearInterval(tick); }
+
+      chunks = (res.chunks || []).filter(c => c.text && c.text.trim());
+      fullText = (res.text || '').trim();
+      if (!fullText) {
+        setBar(1);
+        setStatus('No speech was found in that audio.', true);
+      } else {
+        render();
+        result.hidden = false;
+        progress.hidden = true;
+      }
+    } catch (err) {
+      console.error(err);
+      setBar(1);
+      setStatus(err.message || 'Something went wrong. Please try again.', true);
+    }
+    onProgress = null;
+    setBusy(false);
+  }
+
+  function render() {
+    if (tsToggle.checked && chunks.length) {
+      out.value = chunks.map(c => {
+        const t = c.timestamp && c.timestamp[0] != null ? c.timestamp[0] : 0;
+        return '[' + fmt(t) + '] ' + c.text.trim();
+      }).join('\n');
+    } else {
+      out.value = fullText;
+    }
+  }
+  tsToggle.addEventListener('change', render);
+
+  /* ---------- recording ---------- */
+
+  let recorder = null, stream = null, recParts = [], recStart = 0, recTick = null;
+
+  async function startRecording() {
+    if (busy) return;
+    if (!navigator.mediaDevices || !window.MediaRecorder) {
+      progress.hidden = false; setBar(1);
+      setStatus('Recording is not supported in this browser. You can still upload a file.', true);
+      return;
+    }
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch (e) {
+      progress.hidden = false; setBar(1);
+      setStatus('Microphone access was blocked. Allow it in your browser settings, or upload a file instead.', true);
+      return;
+    }
+    recParts = [];
+    recorder = new MediaRecorder(stream);
+    recorder.ondataavailable = e => { if (e.data.size) recParts.push(e.data); };
+    recorder.onstop = () => {
+      clearInterval(recTick);
+      stream.getTracks().forEach(t => t.stop());
+      const blob = new Blob(recParts, { type: recorder.mimeType || 'audio/webm' });
+      recorder = null;
+      setRecUI(false);
+      timerEl.textContent = '';
+      transcribe(blob);
+    };
+    recorder.start();
+    recStart = Date.now();
+    setRecUI(true);
+    timerEl.textContent = '0:00';
+    recTick = setInterval(() => { timerEl.textContent = fmt((Date.now() - recStart) / 1000); }, 250);
+  }
+
+  function setRecUI(on) {
+    recBtn.classList.toggle('recording', on);
+    $('micIcon').hidden = on;
+    $('stopIcon').hidden = !on;
+    recBtn.setAttribute('aria-label', on ? 'Stop recording' : 'Start recording');
+    drop.classList.toggle('disabled', on);
+  }
+
+  recBtn.addEventListener('click', () => {
+    if (recorder) recorder.stop(); else startRecording();
+  });
+
+  /* ---------- upload ---------- */
+
+  fileInput.addEventListener('change', e => {
+    const f = e.target.files[0];
+    fileInput.value = '';
+    if (f) transcribe(f);
+  });
+  ['dragenter', 'dragover'].forEach(t =>
+    drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach(t =>
+    drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove('over'); }));
+  drop.addEventListener('drop', e => { const f = e.dataTransfer.files[0]; if (f) transcribe(f); });
+
+  /* ---------- result actions ---------- */
+
+  $('copyBtn').addEventListener('click', async () => {
+    const b = $('copyBtn');
+    try { await navigator.clipboard.writeText(out.value); }
+    catch { out.select(); document.execCommand('copy'); }
+    b.textContent = 'Copied';
+    setTimeout(() => { b.textContent = 'Copy text'; }, 1500);
+  });
+  $('dlBtn').addEventListener('click', () => {
+    const url = URL.createObjectURL(new Blob([out.value], { type: 'text/plain' }));
+    const a = document.createElement('a');
+    a.href = url; a.download = 'transcript.txt';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+  $('clearBtn').addEventListener('click', () => {
+    out.value = ''; chunks = []; fullText = '';
+    result.hidden = true; progress.hidden = true;
+  });
+})();
+</script>
+</body>
+</html>
